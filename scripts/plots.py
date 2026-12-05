@@ -215,9 +215,8 @@ def plot_report(fc, path: str, runs: pd.DataFrame | None = None, news: pd.DataFr
     y -= 0.02
     ax.text(0, y, "予測の前提（政策）と制度要因（policy.csv）", fontsize=12, color=INK, weight="bold", va="top")
     y -= 0.04
-    import textwrap
     for a_ in policy.assumptions(months, asof):
-        for k_, ln in enumerate(textwrap.wrap(a_, 46)):
+        for k_, ln in enumerate(a_[i:i + 46] for i in range(0, len(a_), 46)):   # Japanese: wrap by characters
             ax.text(0, y, ("▶ " if k_ == 0 else "　 ") + ln, fontsize=9, color=INK,
                     va="top")
             y -= 0.027

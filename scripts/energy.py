@@ -8,8 +8,9 @@
   announced future subsidies enter the forecast directly.
 ガソリン・灯油 — 石油製品小売市況調査（週次）:
   observed months use the weekly survey (CPI gasoline ≈ monthly mean of surveys,
-  kerosene ≈ survey nearest the 12th); later months hold the latest weekly price
-  (a price cap in policy.csv pins it when the cap binds).
+  kerosene ≈ survey nearest the 12th); later months hold the latest weekly price.
+  While the subsidy holds gasoline at the cap in policy.csv (latest survey within 2% of
+  it), unobserved weeks follow the announced cap path instead.
 プロパンガス — AR(1) + 輸入LPG価格（円）のラグ.
 """
 from __future__ import annotations
@@ -88,25 +89,36 @@ def oil(leaf: str, L: pd.Series, weekly: pd.DataFrame, months, asof):
     slope = float((d["x"] * d["y"]).sum() / (d["x"] ** 2).sum()) if len(d) > 24 else 1.0
     last_obs = w.index[-1]
     cap = policy.monthly_value("cap", months, asof) if leaf == "gasoline" else None
+    # the subsidy steers the retail price to the cap ("基準価格"): when the latest survey sits
+    # on the cap in force, later weeks follow the announced cap path rather than the last price
+    pinned = False
+    if cap is not None:
+        c_now = policy.monthly_value("cap", pd.DatetimeIndex([last_obs.to_period("M").to_timestamp()]), asof).iloc[0]
+        pinned = bool(c_now == c_now and abs(w.iloc[-1] / c_now - 1) < 0.02)
     lvl = L.iloc[-1]
     prev_w = wm.get(L.index[-1], np.nan)
     out = {}
     for m in months:
         g = w[(w.index >= m) & (w.index < m + pd.offsets.MonthBegin(1))]
-        if len(g):
+        c_m = cap.get(m, np.nan) if cap is not None else np.nan
+        if pinned and c_m == c_m and mode == "mean":
+            n = max(len(g), 4)                      # ~4 surveys a month; unobserved weeks at the cap
+            cur = (g.sum() + c_m * (n - len(g))) / n
+        elif len(g):
             cur = g.mean() if mode == "mean" else g.iloc[(abs(g.index - (m + pd.Timedelta(days=11)))).argmin()]
             if len(g) < 3 and m == months[0] and mode == "mean":
                 cur = 0.5 * cur + 0.5 * w.iloc[-1]
         else:
             cur = w.iloc[-1]
-        if cap is not None and not np.isnan(cap.get(m, np.nan)):
-            cur = min(cur, cap[m]) if cur > cap[m] * 1.03 else cur
+        if c_m == c_m and not pinned:
+            cur = min(cur, c_m) if cur > c_m * 1.03 else cur
         if np.isnan(prev_w):
             prev_w = cur
         lvl = lvl * np.exp(slope * np.log(cur / prev_w))
         prev_w = cur
         out[m] = lvl
-    return pd.Series(out), dict(slope=slope, last_weekly=float(w.iloc[-1]), last_date=str(last_obs.date()))
+    return pd.Series(out), dict(slope=slope, last_weekly=float(w.iloc[-1]), last_date=str(last_obs.date()),
+                                pinned_to_cap=pinned)
 
 
 def propane(L: pd.Series, boj: pd.DataFrame, months, start="2005-01-01"):

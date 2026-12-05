@@ -44,7 +44,8 @@ def monthly_value(kind: str, index: pd.DatetimeIndex, asof=None, scenario="base"
     df = df[df["kind"] == kind]
     fill = np.nan if kind == "cap" else 0.0
     s = pd.Series(fill, index=index, dtype=float)
-    for _, r in df.iterrows():
+    # overlapping rows (e.g. a new cap from a later month): the later start wins, then the later decision
+    for _, r in df.sort_values(["start", "announced"]).iterrows():
         m = _months(r)
         s.loc[s.index.isin(m)] = r["value"]
     if kind == "levy" and not df.empty:   # next fiscal year not announced yet: hold the last rate
@@ -64,26 +65,37 @@ def assumptions(months, asof=None) -> list[str]:
         rows = df[df["kind"] == kind]
         if rows.empty:
             continue
+        v = monthly_value(kind, months, asof)
+        gas = monthly_value("subsidy_gas", months, asof)
+        on = [m for m in months if v.get(m, 0) > 0]
         last_end = rows["end"].max()
-        active = [m for m in months if monthly_value(kind, months, asof).get(m, 0) > 0]
-        if last_end >= hi:
-            out.append(f"{name}：予測期間中は発表済みの値引き単価を反映")
-        elif last_end >= lo - pd.offsets.MonthBegin(1):
+        parts = []
+        if on:
+            parts.append("・".join(f"{m:%-m}月分 {v[m]:g}円/kWh" + (f"（ガス{gas[m]:g}円/m3）" if gas.get(m, 0) > 0 else "")
+                                   for m in on) + "を反映")
+        off = [m for m in months if m not in on and m <= last_end]
+        if off:
+            parts.append("・".join(f"{m:%-m}月分" for m in off) + "は値引きなし")
+        if last_end < hi:
             stop = last_end + pd.offsets.MonthBegin(1)
-            span = f"{lo:%-m}月分" if last_end == lo else f"{lo:%-m}〜{last_end:%-m}月分"
-            had = f"{span}は反映、" if active else ""
-            out.append(f"{name}：{had}{stop:%Y年%-m月}分（{(stop - pd.offsets.MonthBegin(1)):%-m}月使用分）以降は"
-                       "未発表のため値引きなしで予測（延長されれば電気・ガス代は下振れ）")
+            parts.append(f"{stop:%Y年%-m月}分（{(stop - pd.offsets.MonthBegin(1)):%-m}月使用分）以降は未発表のため"
+                         "値引きなしで予測（延長されれば電気・ガス代は下振れ）")
+        out.append(f"{name}：" + "、".join(parts))
+    cap = monthly_value("cap", months, asof)
+    if cap.notna().any():
+        segs, prev = [], None
+        for m, val in cap.items():
+            if val != prev:
+                segs.append((m, val))
+                prev = val
+        open_end = df[(df["kind"] == "cap") & df["end"].isna()]
+        tail = "（終了時期は未定）" if not open_end.empty else ""
+        if len(segs) == 1 and segs[0][1] == segs[0][1]:
+            out.append(f"ガソリン：{segs[0][1]:.0f}円程度の上限目安が予測期間中も続くと仮定{tail}")
         else:
-            out.append(f"{name}：予測期間中の支援は未発表（値引きなしで予測）")
-    caps = df[df["kind"] == "cap"]
-    for _, r in caps.iterrows():
-        if pd.notna(r["end"]) and r["end"] < lo:
-            continue
-        if pd.isna(r["end"]) or r["end"] >= hi:
-            out.append(f"ガソリン：{r['value']:.0f}円程度の上限目安が予測期間中も続くと仮定（終了時期は未定）")
-        else:
-            out.append(f"ガソリン：上限目安は{r['end']:%Y年%-m月}まで、その後は市場価格で予測")
+            txt = "、".join(f"{m:%-m}月から" + (f"{val:.0f}円程度" if val == val else "市場価格")
+                           for m, val in segs)
+            out.append(f"ガソリン：上限目安は{txt}{tail}")
     yrs = sorted({m.year for m in months if m.month == 5})
     for y in yrs:
         lev = df[(df["kind"] == "levy") & (df["start"] == pd.Timestamp(y, 5, 1))]
