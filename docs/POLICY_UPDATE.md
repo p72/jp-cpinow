@@ -30,6 +30,8 @@ python -c "from scripts import policy; import pandas as pd; print(policy.assumpt
 `policy.assumptions` の文が、新しい決定を反映した内容に変わっていることを確認する。
 
 ## 4. 定期タスクの出し方
+- 定期タスクのセッションには、リポジトリ `p72/jp-cpinow` をソースとして付けておく（claude.ai の定期タスクの設定で追加）。付いていないと push が 403 で拒否される（2026-11-29 の実行で発生）。
 - 変更があるときだけ、ブランチ `policy/YYYY-MM-DD` を作って **Pull Request** を出す（`main` には直接 push しない）。
+- **push や PR 作成が拒否されたら**、`git format-patch -1 --stdout` の出力と PR 本文を、セッションの最後の報告に**全文そのまま**載せる。作業用のファイルはセッションが終わると消えるので、報告に残っていれば後から別のセッションや手作業で取り込める。
 - PR の本文には、追加・修正した行ごとに「何が決まったか・発表日・一次情報のURL」を書く。
 - 変更が無ければ何もしない（PR もコミットも作らない）。

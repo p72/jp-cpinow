@@ -30,3 +30,17 @@ def test_release_calendar():
     assert release.last_tky(o["c"]) == pd.Timestamp("2026-10-01")
     assert release.last_boj(o["a"]) == pd.Timestamp("2026-09-01")
     assert release.last_boj(o["b"]) == pd.Timestamp("2026-10-01")
+
+
+def test_overlapping_caps_and_assumptions():
+    # the 175円 cap (from 2026-12, announced 2026-10-29) overrides the open-ended 170円 one
+    idx = pd.date_range("2026-11-01", "2027-01-01", freq="MS")
+    cap = policy.monthly_value("cap", idx, asof="2026-12-05")
+    assert cap.tolist() == [170, 175, 175]
+    assert policy.monthly_value("cap", idx, asof="2026-10-01").tolist() == [170, 170, 170]
+    txt = policy.assumptions(idx, asof="2026-12-05")
+    gas = [t for t in txt if t.startswith("ガソリン")]
+    assert len(gas) == 1 and "175円" in gas[0]
+    # the levy holds its last rate when next fiscal year's is not announced yet
+    may = pd.date_range("2027-04-01", "2027-06-01", freq="MS")
+    assert policy.monthly_value("levy", may, asof="2026-12-05").tolist() == [4.18, 4.18, 4.18]
