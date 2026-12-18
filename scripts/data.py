@@ -66,7 +66,8 @@ def fetch(verbose: bool = True) -> Dataset:
         log(f"[data] 石油製品小売市況 {w.index[-1]:%Y-%m-%d}")
     except Exception as ex:
         print(f"[data] enecho failed: {ex}")
-        w = pd.DataFrame(columns=["gasoline_weekly", "kerosene_weekly"])
+        w = pd.DataFrame(columns=["gasoline_weekly", "kerosene_weekly"],
+                         index=pd.DatetimeIndex([], name="date"))
     try:
         v = upstream.maff_veg_weekly()
         log(f"[data] 食品価格動向調査（野菜） {v.index[-1]:%Y-%m-%d}")
@@ -88,6 +89,10 @@ def to_frames(ds: Dataset) -> dict:
 
 def from_frames(frames: dict) -> Dataset:
     v, yy = frames.get("veg:"), frames.get("yoy:")
+    wk = frames["wk:"]
+    if len(wk) == 0 and not isinstance(wk.index, pd.DatetimeIndex):
+        # cut() は index に Timedelta を足すため、空の RangeIndex フレームでは落ちる
+        wk = pd.DataFrame(columns=wk.columns, index=pd.DatetimeIndex([], name="date"))
     return Dataset(nat=frames["nat:"], tky=frames["tky:"], boj=frames["boj:"],
-                   weekly=frames["wk:"], veg=v if v is not None and len(v) else None,
+                   weekly=wk, veg=v if v is not None and len(v) else None,
                    yoy=yy if yy is not None and len(yy) else None)

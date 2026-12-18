@@ -55,6 +55,11 @@ def enecho_weekly() -> pd.DataFrame:
     html = http_get(ENECHO_PAGE).decode("utf-8", "replace")
     m = re.findall(r'href="([^"]*/xlsx/\d{6}s5\.xlsx)"', html)
     if not m:
+        # サイト改訂で週次ファイルが /files/<id>.xlsx 形式になった（2026-12 確認）。
+        # アンカーテキストの「週次ファイル」からリンクを拾う。
+        m = [href for href, text in re.findall(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S)
+             if "週次ファイル" in re.sub(r"<[^>]+>", "", text)]
+    if not m:
         raise RuntimeError("enecho: s5.xlsx link not found")
     url = m[0] if m[0].startswith("http") else "https://www.enecho.meti.go.jp" + m[0]
     raw = http_get(url)
