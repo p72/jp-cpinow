@@ -32,6 +32,17 @@ def test_release_calendar():
     assert release.last_boj(o["b"]) == pd.Timestamp("2026-10-01")
 
 
+def test_release_calendar_uses_schedule():
+    # 2026-11 の全国CPIは 12/18(金) 8:30 公表（schedule.csv）。固定日ルール（20日）より優先する
+    assert release.last_nat(pd.Timestamp("2026-12-18 08:00")) == pd.Timestamp("2026-10-01")
+    assert release.last_nat(pd.Timestamp("2026-12-18 09:00")) == pd.Timestamp("2026-11-01")
+    # 東京都区部 12月分は 12/25(金)、日銀 11月分は 12/10(木)
+    assert release.last_tky(pd.Timestamp("2026-12-25 12:00")) == pd.Timestamp("2026-12-01")
+    assert release.last_boj(pd.Timestamp("2026-12-10 12:00")) == pd.Timestamp("2026-11-01")
+    # 予定表の範囲外は従来どおり
+    assert release.last_nat(pd.Timestamp("2025-03-19")) == pd.Timestamp("2025-01-01")
+
+
 def test_overlapping_caps_and_assumptions():
     # the 175円 cap (from 2026-12, announced 2026-10-29) overrides the open-ended 170円 one
     idx = pd.date_range("2026-11-01", "2027-01-01", freq="MS")
