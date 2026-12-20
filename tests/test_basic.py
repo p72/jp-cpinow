@@ -55,3 +55,27 @@ def test_overlapping_caps_and_assumptions():
     # the levy holds its last rate when next fiscal year's is not announced yet
     may = pd.date_range("2027-04-01", "2027-06-01", freq="MS")
     assert policy.monthly_value("levy", may, asof="2026-12-05").tolist() == [4.18, 4.18, 4.18]
+
+
+def test_release_calendar_2027():
+    # 2027年の全国CPIは 2/19・3/19（金）公表で 20日より早い（e-Stat 公表予定）
+    assert release.last_nat(pd.Timestamp("2027-02-19 09:00")) == pd.Timestamp("2027-01-01")
+    assert release.last_nat(pd.Timestamp("2027-03-19 09:00")) == pd.Timestamp("2027-02-01")
+
+
+def test_tokyo_raw_bridge_energy():
+    # 電気・都市ガスは季節性を引かない東京ブリッジ。東京が大きく動けば全国の予測も寄る
+    import numpy as np
+    from scripts import config, tokyo
+    idx = pd.date_range("2016-01-01", "2026-11-01", freq="MS")
+    rng = np.random.default_rng(0)
+    t = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, 0.02, len(idx)))), index=idx)
+    n = t * np.exp(rng.normal(0, 0.002, len(idx)))
+    m = idx[-1]
+    g_t = float(np.log(t[m] / t[idx[-2]]))
+    out = tokyo.bridge(config.LEAF["electricity"], n.loc[:idx[-2]], t, m, 0.0, 0.5)
+    assert out is not None
+    g, w, beta = out
+    assert 0.5 < w <= 1 and abs(beta - 1) < 0.05
+    assert abs(g - w * beta * g_t) < 1e-12
+    assert tokyo.bridge(config.LEAF["gasoline"], n.loc[:idx[-2]], t, m, 0.0, 0.5) is None
